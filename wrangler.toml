@@ -1,0 +1,19 @@
+name = "bio-link-middle-server"
+main = "src/worker.js"
+compatibility_date = "2024-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# No [site] section — this is a pure Worker, not Pages.
+
+[vars]
+# Non-secret config here. Secrets via `wrangler secret put`.
+
+[[kv_namespaces]]
+binding = "BIO_LINK_KV"
+id = "REPLACE_WITH_YOUR_KV_ID"
+preview_id = "REPLACE_WITH_YOUR_PREVIEW_KV_ID"
+
+# Optional: custom domain route (uncomment and set your zone)
+# [routes]
+# pattern = "middle.yourdomain.com/*"
+# zone_name = "yourdomain.com"

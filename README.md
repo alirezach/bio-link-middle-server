@@ -16,11 +16,39 @@ Backend service for the **Bio Link WordPress plugin**. Handles two concerns so t
 
 Both implement the **same REST contract** — the WP plugin just switches the base URL.
 
+---
+
+## 🚀 Quick Start (Cloudflare Worker)
+
+```bash
+# 1. Clone
+git clone https://github.com/alirezach/bio-link-middle-server.git
+cd bio-link-middle-server
+
+# 2. Install Wrangler & login
+npm install -g wrangler
+wrangler login
+
+# 3. Create KV namespace
+wrangler kv:namespace create BIO_LINK_KV
+# → paste the ID into wrangler.toml
+
+# 4. Deploy
+wrangler deploy
+# → URL: https://bio-link-middle-server.YOUR_SUBDOMAIN.workers.dev
+```
+
+Then paste that URL into WordPress → Bio Link → Settings → Middle Server URL.
+
+**Full guide:** [`deploy/cloudflare-worker/README.md`](deploy/cloudflare-worker/README.md) (step-by-step with screenshots, troubleshooting, custom domain)
+
+---
+
 ## Quick links
 
 - [`docs/api-spec.md`](docs/api-spec.md) — full REST contract (read this first)
 - [`src/worker.js`](src/worker.js) — Cloudflare Worker source
-- [`deploy/cloudflare-worker/`](deploy/cloudflare-worker/) — CF deploy guide
+- [`deploy/cloudflare-worker/`](deploy/cloudflare-worker/) — CF deploy guide (detailed)
 - [`deploy/vps/`](deploy/vps/) — VPS setup (systemd, nginx, env vars)
 
 ## Security model
@@ -30,7 +58,3 @@ Both implement the **same REST contract** — the WP plugin just switches the ba
 - IG webhook verifies `X-Hub-Signature-256`
 - Rate limited per-site
 - Image responses cached 24h; no Instagram tokens exposed to WordPress
-
-## Status
-
-🚧 Active development — developer lane build complete. Ready for builder (WP plugin) integration.
