@@ -30,8 +30,8 @@ export default {
       });
     }
 
-    // Auth check (skip for health and webhook)
-    if (path !== '/api/v1/health' && path !== '/api/v1/webhook/instagram') {
+    // Auth check (skip for health, webhook, and register-site)
+    if (path !== '/api/v1/health' && path !== '/api/v1/webhook/instagram' && path !== '/api/v1/register-site') {
       const siteId = request.headers.get('X-BioLink-Site');
       const apiKey = request.headers.get('X-BioLink-Key');
       if (!siteId || !apiKey || !(await validateAuth(env, siteId, apiKey))) {
@@ -40,6 +40,11 @@ export default {
     }
 
     try {
+      // Register site (called by WP plugin on save settings)
+      if (path === '/api/v1/register-site' && request.method === 'POST') {
+        return await registerSite(env, request);
+      }
+
       // Image proxy
       if (path === '/api/v1/image' && request.method === 'GET') {
         return await handleImage(env, url);
@@ -239,6 +244,16 @@ async function scrapeProfile(username, count) {
 async function validateAuth(env, siteId, apiKey) {
   const stored = await env.BIO_LINK_KV.get(`auth:${siteId}`);
   return stored === apiKey;
+}
+
+async function registerSite(env, request) {
+  const body = await request.json();
+  const { site_id, api_key } = body;
+  if (!site_id || !api_key) {
+    return jsonResponse({ ok: false, error: 'missing_fields' }, 400);
+  }
+  await env.BIO_LINK_KV.put(`auth:${site_id}`, api_key);
+  return jsonResponse({ ok: true, message: 'Site registered' });
 }
 
 async function createKeyword(env, request) {
