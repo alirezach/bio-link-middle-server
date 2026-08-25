@@ -6,8 +6,52 @@
  * Usage: node local-server.js   (PORT=8788, DB_FILE=./local-kv.json)
  */
 import worker from './src/worker.js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// Instagram blocks Node/undici's TLS fingerprint (HTTP 429) but allows curl.
+// Route the worker's fetch through curl so web_profile_info etc. work locally.
+// (On Cloudflare Workers the original fetch is used instead — this is host-only.)
+function curlFetch(url, opts = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'biolink-'));
+  const outFile = join(dir, 'body');
+  const headerFile = join(dir, 'headers');
+  const args = [
+    '-sS', '-L', '--max-time', '35', '-D', headerFile, '-o', outFile,
+    '-A', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  ];
+  const headers = new Headers(opts.headers || {});
+  headers.forEach((v, k) => {
+    if (k.toLowerCase() !== 'user-agent') args.push('-H', `${k}: ${v}`);
+  });
+  if (opts.method && opts.method.toUpperCase() !== 'GET') args.push('-X', opts.method.toUpperCase());
+  if (opts.body) {
+    const buf = typeof opts.body === 'string' ? Buffer.from(opts.body) : Buffer.from(opts.body);
+    const bodyFile = join(dir, 'reqbody');
+    writeFileSync(bodyFile, buf);
+    args.push('--data-binary', `@${bodyFile}`);
+  }
+  args.push(String(url));
+
+  let status = 502;
+  try {
+    execFileSync('curl', args, { stdio: 'ignore', timeout: 40000 });
+    const headerText = readFileSync(headerFile, 'utf8');
+    const codes = [...headerText.matchAll(/^HTTP\/\S+\s+(\d{3})/gm)];
+    if (codes.length) status = parseInt(codes[codes.length - 1][1], 10);
+  } catch (e) {
+    status = 0;
+  }
+  let body = Buffer.alloc(0);
+  try { body = readFileSync(outFile); } catch (e) {}
+  rmSync(dir, { recursive: true, force: true });
+  return Promise.resolve(new Response(body, { status }));
+}
+
+globalThis.fetch = curlFetch;
 
 const PORT = parseInt(process.env.PORT || '8788', 10);
 const DB_FILE = process.env.DB_FILE || new URL('./local-kv.json', import.meta.url).pathname;

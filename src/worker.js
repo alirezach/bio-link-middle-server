@@ -178,8 +178,14 @@ async function fetchProfile(env, url) {
   }
 
   let photos = [];
+  let photosSource = 'scrape';
   if (token) {
     photos = await fetchProfileGraph(token, username, count);
+    if (photos.length > 0) photosSource = 'graph';
+  }
+  if (photos.length === 0) {
+    photos = await fetchProfileWebInfo(username, count);
+    if (photos.length > 0) photosSource = 'webinfo';
   }
   if (photos.length === 0) {
     photos = await scrapeProfile(username, count);
@@ -189,7 +195,7 @@ async function fetchProfile(env, url) {
     return jsonResponse({ ok: false, error: 'no_photos_found' }, 404);
   }
 
-  return jsonResponse({ ok: true, source: token ? 'graph' : 'scrape', photos });
+  return jsonResponse({ ok: true, source: photosSource, photos });
 }
 
 // Official Instagram Graph API path (requires long-lived token from Meta)
@@ -226,6 +232,40 @@ async function fetchProfileGraph(token, username, count) {
         image_url: item.media_url || item.thumbnail_url || '',
         thumbnail: item.thumbnail_url || item.media_url || '',
         caption: item.caption || '',
+      });
+    }
+  } catch (e) {}
+
+  return photos;
+}
+
+// Unofficial Instagram web API path — works WITHOUT login (used by instagrapi etc.)
+// Requires the x-ig-app-id header of Instagram's public web client.
+async function fetchProfileWebInfo(username, count) {
+  const photos = [];
+  try {
+    const resp = await fetch(
+      `https://i.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'x-ig-app-id': '936619743392459',
+          'Accept': '*/*',
+        },
+      }
+    );
+    if (!resp.ok) return photos;
+    const data = await resp.json();
+    const edges = data?.data?.user?.edge_owner_to_timeline_media?.edges || [];
+    for (const edge of edges) {
+      if (photos.length >= count) break;
+      const node = edge.node || {};
+      if (node.is_video) continue; // photos only
+      photos.push({
+        shortcode: node.shortcode,
+        image_url: node.display_url || node.thumbnail_src || '',
+        thumbnail: node.thumbnail_src || node.display_url || '',
+        caption: node.edge_media_to_caption?.edges?.[0]?.node?.text || '',
       });
     }
   } catch (e) {}
