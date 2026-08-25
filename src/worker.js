@@ -179,12 +179,15 @@ async function fetchProfile(env, url) {
 
   let photos = [];
   let photosSource = 'scrape';
+  let followers = null;
   if (token) {
     photos = await fetchProfileGraph(token, username, count);
     if (photos.length > 0) photosSource = 'graph';
   }
   if (photos.length === 0) {
-    photos = await fetchProfileWebInfo(username, count);
+    const web = await fetchProfileWebInfo(username, count);
+    photos = web.photos;
+    followers = web.followers;
     if (photos.length > 0) photosSource = 'webinfo';
   }
   if (photos.length === 0) {
@@ -195,7 +198,7 @@ async function fetchProfile(env, url) {
     return jsonResponse({ ok: false, error: 'no_photos_found' }, 404);
   }
 
-  return jsonResponse({ ok: true, source: photosSource, photos });
+  return jsonResponse({ ok: true, source: photosSource, followers, photos });
 }
 
 // Official Instagram Graph API path (requires long-lived token from Meta)
@@ -243,6 +246,7 @@ async function fetchProfileGraph(token, username, count) {
 // Requires the x-ig-app-id header of Instagram's public web client.
 async function fetchProfileWebInfo(username, count) {
   const photos = [];
+  let followers = null;
   try {
     const resp = await fetch(
       `https://i.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
@@ -254,9 +258,11 @@ async function fetchProfileWebInfo(username, count) {
         },
       }
     );
-    if (!resp.ok) return photos;
+    if (!resp.ok) return { photos, followers };
     const data = await resp.json();
-    const edges = data?.data?.user?.edge_owner_to_timeline_media?.edges || [];
+    const user = data?.data?.user || {};
+    followers = user.edge_followed_by?.count ?? null;
+    const edges = user.edge_owner_to_timeline_media?.edges || [];
     for (const edge of edges) {
       if (photos.length >= count) break;
       const node = edge.node || {};
@@ -270,7 +276,7 @@ async function fetchProfileWebInfo(username, count) {
     }
   } catch (e) {}
 
-  return photos;
+  return { photos, followers };
 }
 
 async function scrapeProfile(username, count) {
