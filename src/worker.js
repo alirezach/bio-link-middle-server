@@ -171,18 +171,66 @@ async function fetchInstagramImage(shortcode, size) {
 async function fetchProfile(env, url) {
   const username = url.searchParams.get('username');
   const count = parseInt(url.searchParams.get('count') || '15', 10);
+  const token = url.searchParams.get('token') || env.IG_TOKEN || '';
 
   if (!username) {
     return jsonResponse({ ok: false, error: 'missing_username' }, 400);
   }
 
-  const photos = await scrapeProfile(username, count);
+  let photos = [];
+  if (token) {
+    photos = await fetchProfileGraph(token, username, count);
+  }
+  if (photos.length === 0) {
+    photos = await scrapeProfile(username, count);
+  }
 
   if (photos.length === 0) {
     return jsonResponse({ ok: false, error: 'no_photos_found' }, 404);
   }
 
-  return jsonResponse({ ok: true, photos });
+  return jsonResponse({ ok: true, source: token ? 'graph' : 'scrape', photos });
+}
+
+// Official Instagram Graph API path (requires long-lived token from Meta)
+async function fetchProfileGraph(token, username, count) {
+  const photos = [];
+  try {
+    // Resolve token → user
+    const meResp = await fetch(
+      `https://graph.instagram.com/v18.0/me?fields=id,username&access_token=${encodeURIComponent(token)}`
+    );
+    if (!meResp.ok) return photos;
+    const me = await meResp.json();
+    if (!me.id) return photos;
+
+    // If the caller asked for a different username, Graph API can't resolve it
+    // without the Business Discovery API (Page token); fall back gracefully.
+    if (username && me.username && me.username.toLowerCase() !== username.toLowerCase()) {
+      return photos;
+    }
+
+    const mediaResp = await fetch(
+      `https://graph.instagram.com/v18.0/${me.id}/media?fields=id,caption,media_type,media_url,permalink,thumbnail_url&limit=${Math.min(count, 50)}&access_token=${encodeURIComponent(token)}`
+    );
+    if (!mediaResp.ok) return photos;
+    const data = await mediaResp.json();
+    const items = data.data || [];
+
+    for (const item of items) {
+      const permalink = item.permalink || '';
+      const m = permalink.match(/instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);
+      const shortcode = m ? m[1] : `g_${item.id}`;
+      photos.push({
+        shortcode,
+        image_url: item.media_url || item.thumbnail_url || '',
+        thumbnail: item.thumbnail_url || item.media_url || '',
+        caption: item.caption || '',
+      });
+    }
+  } catch (e) {}
+
+  return photos;
 }
 
 async function scrapeProfile(username, count) {
